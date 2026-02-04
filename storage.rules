@@ -1,0 +1,76 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return request.auth.token.role == 'ntAdmin' || request.auth.token.role == 'ntStaff';
+    }
+
+    function isActiveMember() {
+      return request.auth.token.membershipStatus == 'active';
+    }
+
+    function isValidFileSize(maxSizeMB) {
+      return request.resource.size <= maxSizeMB * 1024 * 1024;
+    }
+
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*') && isValidFileSize(10);
+    }
+
+    function isValidDocument() {
+      return request.resource.contentType.matches('application/pdf') && isValidFileSize(50);
+    }
+
+    // Documents uploaded by admins (templates, guides, etc.)
+    match /documents/{docId} {
+      allow read: if isAuthenticated() && isActiveMember();
+      allow write: if isAdmin();
+    }
+
+    // User-uploaded case attachments
+    match /cases/{caseId}/{fileName} {
+      allow read: if isAuthenticated() && (
+        resource.metadata.uploadedBy == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isAuthenticated() && isActiveMember() &&
+        (isValidImage() || isValidDocument()) &&
+        request.resource.metadata.uploadedBy == request.auth.uid;
+
+      allow delete: if isAuthenticated() && (
+        resource.metadata.uploadedBy == request.auth.uid || isAdmin()
+      );
+    }
+
+    // User-uploaded report attachments
+    match /reports/{reportId}/{fileName} {
+      allow read: if isAuthenticated() && (
+        resource.metadata.uploadedBy == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isAuthenticated() && isActiveMember() &&
+        (isValidImage() || isValidDocument()) &&
+        request.resource.metadata.uploadedBy == request.auth.uid;
+
+      allow delete: if isAuthenticated() && (
+        resource.metadata.uploadedBy == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Evidence files for checklists
+    match /evidence/{userId}/{fileName} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+
+      allow create: if isAuthenticated() && request.auth.uid == userId &&
+        (isValidImage() || isValidDocument());
+
+      allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+    }
+  }
+}
